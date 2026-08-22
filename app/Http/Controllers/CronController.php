@@ -152,7 +152,7 @@ class CronController extends Controller
             }
 
             // Filtra apenas contatos com telefone
-            $contactList = $contactList->filter(function($contact) {
+            $contactList = $contactList->filter(function ($contact) {
                 return !empty($contact->phone);
             });
 
@@ -180,7 +180,7 @@ class CronController extends Controller
 
                     // Gera um intervalo aleatório entre start e end
                     $randomInterval = rand($startInterval, $endInterval);
-                    
+
                     // Verifica quanto tempo passou desde o último envio
                     $lastUpdate = Carbon::parse($device->updated_at);
                     $now = Carbon::now();
@@ -202,8 +202,22 @@ class CronController extends Controller
                 continue;
             }
 
-            // Para cada device disponível, pega um contato diferente e envia
-            $selectedContacts = $this->resolveUniqueContactsForBatch($contactList, count($availableDevices));
+            // Primeiro aquece todos os aparelhos disponíveis.
+            $availableDevices = $this->warmupDevicesForBatch(
+                $availableDevices,
+                $campaign->devices
+            );
+
+            if (empty($availableDevices)) {
+                echo "Nenhum device aquecido disponível para a campanha {$campaign->id}.<br>";
+                continue;
+            }
+
+            // Somente depois do aquecimento começa o envio aos clientes.
+            $selectedContacts = $this->resolveUniqueContactsForBatch(
+                $contactList,
+                count($availableDevices)
+            );
 
             foreach ($availableDevices as $deviceIndex => $device) {
                 // Verifica se ainda tem contatos disponíveis
@@ -213,21 +227,7 @@ class CronController extends Controller
 
                 $contact = $selectedContacts[$deviceIndex];
 
-                // Se o device não estiver aquecido, tenta fazer a troca de mensagens com outro device.
-                if (!$this->isDeviceWarmed($device)) {
-                    $warmupOk = $this->warmupDevice($device, $campaign->devices->where('id', '!=', $device->id));
-
-                    if (!$warmupOk) {
-                        $warmupOk = $this->warmupDevice($device, Device::where('status', 'open')
-                            ->where('id', '!=', $device->id)
-                            ->get());
-                    }
-
-                    if (!$warmupOk) {
-                        echo "Falha ao aquecer device {$device->id}, pulando envio.<br>";
-                        continue;
-                    }
-                }
+            
 
                 $normalizedPhone = $this->normalizePhoneNumber($contact->phone);
 
@@ -502,6 +502,92 @@ class CronController extends Controller
     {
         Cache::put("device_warmed:{$device->id}", true, now()->addMinutes(60));
     }
+    /**
+ * Aquece todos os aparelhos disponíveis em pares antes de enviar
+ * qualquer mensagem da campanha para os clientes.
+ */
+private function warmupDevicesForBatch(array $devices, $campaignDevices): array
+{
+    $devices = collect($devices)->values();
+
+    // Aparelhos que continuam aquecidos pelo cache de 60 minutos.
+    $ready = $devices
+        ->filter(function (Device $device) {
+            return $this->isDeviceWarmed($device);
+        })
+        ->keyBy('id');
+
+    // Somente aparelhos que realmente precisam ser aquecidos.
+    $pending = $devices
+        ->reject(function (Device $device) {
+            return $this->isDeviceWarmed($device);
+        })
+        ->values();
+
+    while ($pending->isNotEmpty()) {
+        /** @var Device $device */
+        $device = $pending->shift();
+
+        /** @var Device|null $peer */
+        $peer = $pending->shift();
+
+        if ($peer) {
+            // Forma pares: 1 com 2, 3 com 4, 5 com 6...
+            $warmupOk = $this->warmupDevice(
+                $device,
+                collect([$peer])
+            );
+
+            if ($warmupOk) {
+                $ready->put($device->id, $device);
+                $ready->put($peer->id, $peer);
+
+                echo "Devices {$device->id} e {$peer->id} aquecidos.<br>";
+                continue;
+            }
+
+            // Se o aquecimento do par falhar, devolve o segundo
+            // aparelho à fila para ele não ficar sem aquecimento.
+            $pending->prepend($peer);
+        }
+
+        // Usado quando a quantidade é ímpar ou quando um par falha.
+        $fallbackPeers = $ready->values()
+            ->concat(
+                $campaignDevices->where('id', '!=', $device->id)
+            )
+            ->concat(
+                Device::where('status', 'open')
+                    ->where('id', '!=', $device->id)
+                    ->get()
+            )
+            ->filter(function (Device $candidate) use ($device) {
+                return $candidate->id !== $device->id
+                    && !empty($candidate->session)
+                    && $this->formatWarmupRecipient($candidate->jid) !== null;
+            })
+            ->unique('id')
+            ->values();
+
+        $warmupOk = $this->warmupDevice($device, $fallbackPeers);
+
+        if ($warmupOk) {
+            $ready->put($device->id, $device);
+            echo "Device {$device->id} aquecido.<br>";
+        } else {
+            echo "Falha ao aquecer device {$device->id}, pulando envio.<br>";
+        }
+    }
+
+    // Mantém a ordem original para entregar um cliente diferente
+    // para cada aparelho aquecido.
+    return $devices
+        ->filter(function (Device $device) use ($ready) {
+            return $ready->has($device->id);
+        })
+        ->values()
+        ->all();
+}
 
     private function warmupDevice(Device $device, $devices)
     {
@@ -698,17 +784,17 @@ class CronController extends Controller
             }
 
             // Números para notificar
-            $numerosNotificar = ['5511992526232','5511949745807'];
+            $numerosNotificar = ['5511992526232', '5511949745807'];
 
             // Para cada dispositivo
             foreach ($mensagensPendentes as $deviceSession => $mensagens) {
                 // Agrupa mensagens por remetente para cada dispositivo
                 $mensagensPorRemetente = $mensagens->groupBy('sender_number');
-                
+
                 foreach ($mensagensPorRemetente as $senderNumber => $mensagensDoRemetente) {
                     // Pega a última mensagem deste remetente
                     $ultimaMensagem = $mensagensDoRemetente->sortByDesc('created_at')->first();
-                    
+
                     // Busca informações do dispositivo
                     $deviceInfo = Device::where('session', $deviceSession)->first();
                     $deviceName = $deviceInfo ? ($deviceInfo->name ?: "Dispositivo #" . $deviceInfo->id) : "Dispositivo Desconhecido";
@@ -720,11 +806,11 @@ class CronController extends Controller
                     $mensagemFormatada .= "💬 *Última Mensagem:* " . $ultimaMensagem->message . "\n";
                     $mensagemFormatada .= "⏰ *Recebida às:* " . $ultimaMensagem->created_at->format('H:i:s') . "\n";
                     $mensagemFormatada .= "📝 *Total de mensagens:* " . $mensagensDoRemetente->count() . "\n\n";
-                    
+
                     // Tenta usar o mesmo dispositivo que recebeu a mensagem
                     $device = Device::where('session', $deviceSession)
-                                  ->where('status', 'open')
-                                  ->first();
+                        ->where('status', 'open')
+                        ->first();
 
                     if (!$device) {
                         // Se o dispositivo original não estiver disponível, tenta outro
@@ -743,7 +829,7 @@ class CronController extends Controller
 
                         // Se todas as notificações foram enviadas com sucesso, apaga as mensagens
                         if ($notificacoesEnviadas) {
-                            $mensagensDoRemetente->each(function($mensagem) {
+                            $mensagensDoRemetente->each(function ($mensagem) {
                                 $mensagem->delete();
                             });
                             Log::info("Mensagens pendentes deletadas após notificação", [
@@ -801,8 +887,8 @@ class CronController extends Controller
     {
         // Pega todos os dispositivos com sessão ativa
         $devices = Device::whereNotNull('session')
-                         ->where('status', 'open')
-                         ->get();
+            ->where('status', 'open')
+            ->get();
 
         $client = new Client();
         $sucessos = 0;
@@ -851,7 +937,7 @@ class CronController extends Controller
 
         $mensagem = "Webhooks atualizados: {$sucessos} sucessos, {$erros} erros";
         Log::info($mensagem);
-        
+
         return response()->json([
             'status' => 'concluido',
             'sucessos' => $sucessos,

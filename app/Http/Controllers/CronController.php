@@ -174,25 +174,9 @@ class CronController extends Controller
                         continue;
                     }
 
-                    // Converte os intervalos para segundos
-                    $startInterval = ($device->start_minutes * 60) + $device->start_seconds;
-                    $endInterval = ($device->end_minutes * 60) + $device->end_seconds;
-
-                    // Gera um intervalo aleatório entre start e end
-                    $randomInterval = rand($startInterval, $endInterval);
-
-                    // Verifica quanto tempo passou desde o último envio
-                    $lastUpdate = Carbon::parse($device->updated_at);
-                    $now = Carbon::now();
-                    $diffInSeconds = $now->diffInSeconds($lastUpdate);
-
-                    // Se já passou o tempo do intervalo aleatório, adiciona ao array
-                    if ($diffInSeconds >= $randomInterval) {
-                        $availableDevices[] = $device;
-                        echo "Device {$device->id} disponível para envio (última atualização: {$diffInSeconds}s, intervalo sorteado: {$randomInterval}s entre {$startInterval}s e {$endInterval}s).<br>";
-                    } else {
-                        echo "Device {$device->id} ainda não atingiu o intervalo mínimo (última atualização: {$diffInSeconds}s, precisa esperar: {$randomInterval}s, entre {$startInterval}s e {$endInterval}s).<br>";
-                    }
+                    // Todos os devices selecionados e conectados participam desta rodada.
+                    $availableDevices[] = $device;
+                    echo "Device {$device->id} disponível para envio.<br>";
                 }
             }
 
@@ -202,18 +186,7 @@ class CronController extends Controller
                 continue;
             }
 
-            // Primeiro aquece todos os aparelhos disponíveis.
-            $availableDevices = $this->warmupDevicesForBatch(
-                $availableDevices,
-                $campaign->devices
-            );
-
-            if (empty($availableDevices)) {
-                echo "Nenhum device aquecido disponível para a campanha {$campaign->id}.<br>";
-                continue;
-            }
-
-            // Somente depois do aquecimento começa o envio aos clientes.
+            // Cada device troca mensagens e, logo em seguida, envia ao cliente.
             $selectedContacts = $this->resolveUniqueContactsForBatch(
                 $contactList,
                 count($availableDevices)
@@ -227,7 +200,27 @@ class CronController extends Controller
 
                 $contact = $selectedContacts[$deviceIndex];
 
-            
+                // Usa o próximo device da lista como parceiro, distribuindo as
+                // trocas sem concentrar todas as mensagens em um aparelho.
+                $peerCandidates = collect();
+                $deviceCount = count($availableDevices);
+
+                if ($deviceCount > 1) {
+                    $peerCandidates->push(
+                        $availableDevices[($deviceIndex + 1) % $deviceCount]
+                    );
+                } else {
+                    $peerCandidates = Device::where('status', 'open')
+                        ->where('id', '!=', $device->id)
+                        ->get();
+                }
+
+                $warmupOk = $this->warmupDevice($device, $peerCandidates);
+
+                if (!$warmupOk) {
+                    echo "Falha na troca de mensagens do device {$device->id}; envio ao cliente ignorado.<br>";
+                    continue;
+                }
 
                 $normalizedPhone = $this->normalizePhoneNumber($contact->phone);
 
@@ -673,9 +666,6 @@ private function warmupDevicesForBatch(array $devices, $campaignDevices): array
             ]);
             return false;
         }
-
-        $this->markDeviceWarmed($device);
-        $this->markDeviceWarmed($peer);
 
         Log::info("Warmup concluído", ['sender_id' => $device->id, 'peer_id' => $peer->id]);
         return true;

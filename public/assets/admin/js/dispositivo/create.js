@@ -7,6 +7,34 @@ let session = '';
 let id_device = '';
 let conectado = false;
 
+function normalizeQrCodeSource(qrCode) {
+    if (typeof qrCode !== 'string' || qrCode.trim() === '') {
+        return null;
+    }
+
+    const value = qrCode.trim();
+
+    if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value) ||
+        /^https?:\/\//i.test(value) ||
+        /^blob:/i.test(value)) {
+        return value;
+    }
+
+    // A Evolution normalmente retorna somente o conteúdo Base64 da imagem.
+    return 'data:image/png;base64,' + value.replace(/\s/g, '');
+}
+
+function showQrError(message) {
+    const qrImg = document.getElementById('qrcode-img');
+    qrImg.removeAttribute('src');
+    qrImg.style.display = 'none';
+    document.getElementById('qr-timer').style.display = 'none';
+    qrExpired.textContent = message;
+    qrExpired.style.display = 'block';
+    inputNome.disabled = false;
+    btnGerar.style.display = 'inline-block';
+}
+
 // Definir data e hora atual como padrão para o campo data_ultima_recarga
 document.addEventListener('DOMContentLoaded', function() {
     const dataUltimaRecargaInput = document.getElementById('data_ultima_recarga');
@@ -77,20 +105,34 @@ btnGerar.addEventListener('click', function () {
             _token: $('meta[name="csrf-token"]').attr('content')
         },
         success: function (data) {
+            const qrCodeSrc = normalizeQrCodeSource(data.qrcode);
+
+            if (!qrCodeSrc) {
+                showQrError('A API não retornou uma imagem de QR Code. Tente gerar novamente.');
+                return;
+            }
+
             session = data.session;
             id_device = data.id;
             $('#session_device').val(session);
             $('#id_device').val(id_device);
 
             const qrImg = document.getElementById('qrcode-img');
-            qrImg.src = data.qrcode;
-            qrImg.style.display = 'block';
-
-            document.getElementById('qr-timer').style.display = 'block';
-            qrCard.style.display = 'block';
-
-            startCountdown();
-            startVerificacao();
+            qrImg.onload = function () {
+                qrImg.style.display = 'block';
+                document.getElementById('qr-timer').style.display = 'block';
+                qrCard.style.display = 'block';
+                startCountdown();
+                startVerificacao();
+            };
+            qrImg.onerror = function () {
+                showQrError('O QR Code recebido é inválido. Clique para tentar novamente.');
+            };
+            qrImg.src = qrCodeSrc;
+        },
+        error: function (xhr) {
+            const message = xhr.responseJSON?.message || 'Não foi possível gerar o QR Code. Tente novamente.';
+            showQrError(message);
         }
     });
 });

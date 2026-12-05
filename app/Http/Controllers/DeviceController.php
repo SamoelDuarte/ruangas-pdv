@@ -251,8 +251,13 @@ class DeviceController extends Controller
         }
 
         $paths = [
-            ['qrcode', 'base64'],
+            // Prefere o conteúdo bruto para gerar no navegador um QR Code
+            // novo, preto e branco, sem herdar transparência da imagem da API.
             ['qrcode', 'code'],
+            ['qrCode', 'code'],
+            ['data', 'qrcode', 'code'],
+            ['response', 'qrcode', 'code'],
+            ['qrcode', 'base64'],
             ['qrcode'],
             ['qrCode', 'base64'],
             ['qrCode'],

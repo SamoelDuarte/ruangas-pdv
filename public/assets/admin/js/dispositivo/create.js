@@ -138,13 +138,13 @@ btnGerar.addEventListener('click', function () {
 });
 
 function startCountdown() {
-    let countdown = 10;
+    let countdown = 60;
     const countdownSpan = document.getElementById("countdown");
     const qrTimer = document.getElementById("qr-timer");
    
     const qrcodeImg = document.getElementById("qrcode-img");
 
-    // Garante que o texto comece em 10
+    // Dá tempo suficiente para abrir o WhatsApp e escanear o QR Code.
     countdownSpan.innerText = countdown;
 
     const interval = setInterval(() => {

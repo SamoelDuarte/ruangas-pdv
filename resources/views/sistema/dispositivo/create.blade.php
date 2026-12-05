@@ -28,7 +28,7 @@
 
 
                     <div id="qr-timer" class="text-center text-muted mt-2" style="display: none;">
-                        O código expira em <span id="countdown">10</span> segundos
+                        O código expira em <span id="countdown">60</span> segundos
                     </div>
                     <div id="qr-expired" class="text-center text-danger mt-2" style="display: none;">
                         QR Code expirado. Clique novamente para gerar outro.
@@ -116,6 +116,9 @@
                         </div>
                         <div class="card-body">
                             <img src="{{ asset('assets/images/scan-demo.gif') }}" class="w-100">
+                            <p class="text-center text-muted small mb-0 mt-2">
+                                Imagem ilustrativa — não escaneie o QR Code desta demonstração.
+                            </p>
                         </div>
                         <div class="card-footer">
                             <div class="activities">

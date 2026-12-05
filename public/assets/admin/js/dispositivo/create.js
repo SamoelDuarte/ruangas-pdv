@@ -20,8 +20,81 @@ function normalizeQrCodeSource(qrCode) {
         return value;
     }
 
-    // A Evolution normalmente retorna somente o conteúdo Base64 da imagem.
-    return 'data:image/png;base64,' + value.replace(/\s/g, '');
+    const compactValue = value.replace(/\s/g, '');
+
+    try {
+        const decoded = atob(compactValue);
+        const firstBytes = decoded.slice(0, 20);
+
+        if (firstBytes.startsWith('\x89PNG')) {
+            return 'data:image/png;base64,' + compactValue;
+        }
+
+        if (firstBytes.startsWith('\xFF\xD8\xFF')) {
+            return 'data:image/jpeg;base64,' + compactValue;
+        }
+
+        if (firstBytes.startsWith('GIF87a') || firstBytes.startsWith('GIF89a')) {
+            return 'data:image/gif;base64,' + compactValue;
+        }
+
+        if (firstBytes.startsWith('RIFF') && decoded.slice(8, 12) === 'WEBP') {
+            return 'data:image/webp;base64,' + compactValue;
+        }
+
+        const decodedText = decoded.trimStart().toLowerCase();
+        if (decodedText.startsWith('<svg') || decodedText.startsWith('<?xml')) {
+            return 'data:image/svg+xml;base64,' + compactValue;
+        }
+    } catch (error) {
+        // Não é uma imagem Base64; pode ser o texto bruto do QR Code.
+    }
+
+    return null;
+}
+
+function renderQrCode(qrCode, qrImg) {
+    const imageSource = normalizeQrCodeSource(qrCode);
+
+    if (imageSource) {
+        qrImg.src = imageSource;
+        return;
+    }
+
+    if (typeof QRCode === 'undefined') {
+        showQrError('Não foi possível converter o código retornado pela API em uma imagem.');
+        return;
+    }
+
+    const generator = document.getElementById('qr-generator');
+    generator.innerHTML = '';
+
+    try {
+        new QRCode(generator, {
+            text: qrCode,
+            width: 320,
+            height: 320,
+            colorDark: '#000000',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.M
+        });
+    } catch (error) {
+        showQrError('O código retornado pela API não pôde ser convertido em QR Code.');
+        return;
+    }
+
+    window.setTimeout(function () {
+        const generatedImage = generator.querySelector('img');
+        const generatedCanvas = generator.querySelector('canvas');
+        const dataUrl = generatedImage?.src || generatedCanvas?.toDataURL('image/png');
+
+        if (!dataUrl) {
+            showQrError('O QR Code retornado pela API é inválido. Tente novamente.');
+            return;
+        }
+
+        qrImg.src = dataUrl;
+    }, 0);
 }
 
 function showQrError(message) {
@@ -105,9 +178,7 @@ btnGerar.addEventListener('click', function () {
             _token: $('meta[name="csrf-token"]').attr('content')
         },
         success: function (data) {
-            const qrCodeSrc = normalizeQrCodeSource(data.qrcode);
-
-            if (!qrCodeSrc) {
+            if (typeof data.qrcode !== 'string' || data.qrcode.trim() === '') {
                 showQrError('A API não retornou uma imagem de QR Code. Tente gerar novamente.');
                 return;
             }
@@ -128,7 +199,7 @@ btnGerar.addEventListener('click', function () {
             qrImg.onerror = function () {
                 showQrError('O QR Code recebido é inválido. Clique para tentar novamente.');
             };
-            qrImg.src = qrCodeSrc;
+            renderQrCode(data.qrcode, qrImg);
         },
         error: function (xhr) {
             const message = xhr.responseJSON?.message || 'Não foi possível gerar o QR Code. Tente novamente.';

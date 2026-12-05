@@ -25,6 +25,7 @@
 
                     <img id="qrcode-img" src="" alt="QR Code"
                         style="display: none; width: 300px; max-width: 90%; height: auto; margin: 20px auto 0; padding: 10px; background: #fff; opacity: 1;" />
+                    <div id="qr-generator" style="display: none;" aria-hidden="true"></div>
 
 
                     <div id="qr-timer" class="text-center text-muted mt-2" style="display: none;">
@@ -183,5 +184,6 @@
 @endsection
 
 @section('scripts')
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="{{ asset('/assets/admin/js/dispositivo/create.js') }}?v={{ filemtime(public_path('assets/admin/js/dispositivo/create.js')) }}"></script>
 @endsection

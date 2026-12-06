@@ -53,6 +53,94 @@ function normalizeQrCodeSource(qrCode) {
     return null;
 }
 
+function showQrCanvas(canvas, generator, qrImg, onReady) {
+    canvas.style.display = 'block';
+    canvas.style.width = '300px';
+    canvas.style.maxWidth = '90%';
+    canvas.style.height = 'auto';
+    canvas.style.margin = '20px auto 0';
+    canvas.style.padding = '10px';
+    canvas.style.background = '#ffffff';
+    canvas.style.opacity = '1';
+
+    generator.style.position = 'static';
+    generator.style.left = 'auto';
+    generator.style.top = 'auto';
+    generator.style.width = '100%';
+    generator.style.height = 'auto';
+    generator.style.display = 'block';
+    generator.style.opacity = '1';
+
+    qrImg.style.display = 'none';
+    onReady();
+}
+
+function renderApiImageAsQr(imageSource, generator, qrImg, onReady) {
+    const sourceImage = new Image();
+
+    sourceImage.onload = function () {
+        const canvas = document.createElement('canvas');
+        const width = sourceImage.naturalWidth || 320;
+        const height = sourceImage.naturalHeight || 320;
+        canvas.width = width;
+        canvas.height = height;
+
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, width, height);
+        context.drawImage(sourceImage, 0, 0, width, height);
+
+        const imageData = context.getImageData(0, 0, width, height);
+        const pixels = imageData.data;
+        let darkest = 255;
+        let lightest = 0;
+
+        // Mede o contraste real depois de compor transparência sobre branco.
+        for (let index = 0; index < pixels.length; index += 4) {
+            const alpha = pixels[index + 3] / 255;
+            const red = 255 - ((255 - pixels[index]) * alpha);
+            const green = 255 - ((255 - pixels[index + 1]) * alpha);
+            const blue = 255 - ((255 - pixels[index + 2]) * alpha);
+            const luminance = (red * 0.299) + (green * 0.587) + (blue * 0.114);
+            darkest = Math.min(darkest, luminance);
+            lightest = Math.max(lightest, luminance);
+        }
+
+        if (lightest - darkest < 2) {
+            showQrError('A Evolution retornou uma imagem de QR Code vazia. Gere novamente.');
+            return;
+        }
+
+        const threshold = darkest + ((lightest - darkest) * 0.55);
+
+        // Converte o QR esmaecido em preto puro sobre fundo branco.
+        for (let index = 0; index < pixels.length; index += 4) {
+            const alpha = pixels[index + 3] / 255;
+            const red = 255 - ((255 - pixels[index]) * alpha);
+            const green = 255 - ((255 - pixels[index + 1]) * alpha);
+            const blue = 255 - ((255 - pixels[index + 2]) * alpha);
+            const luminance = (red * 0.299) + (green * 0.587) + (blue * 0.114);
+            const color = luminance <= threshold ? 0 : 255;
+
+            pixels[index] = color;
+            pixels[index + 1] = color;
+            pixels[index + 2] = color;
+            pixels[index + 3] = 255;
+        }
+
+        context.putImageData(imageData, 0, 0);
+        generator.innerHTML = '';
+        generator.appendChild(canvas);
+        showQrCanvas(canvas, generator, qrImg, onReady);
+    };
+
+    sourceImage.onerror = function () {
+        showQrError('A imagem de QR Code retornada pela Evolution é inválida.');
+    };
+
+    sourceImage.src = imageSource;
+}
+
 function renderQrCode(qrCode, qrImg, onReady) {
     const imageSource = normalizeQrCodeSource(qrCode);
     const generator = document.getElementById('qr-generator');
@@ -61,7 +149,7 @@ function renderQrCode(qrCode, qrImg, onReady) {
     generator.style.display = 'none';
 
     if (imageSource) {
-        qrImg.src = imageSource;
+        renderApiImageAsQr(imageSource, generator, qrImg, onReady);
         return;
     }
 
@@ -99,25 +187,7 @@ function renderQrCode(qrCode, qrImg, onReady) {
             generatedImage.style.display = 'none';
         }
 
-        generatedCanvas.style.display = 'block';
-        generatedCanvas.style.width = '300px';
-        generatedCanvas.style.maxWidth = '90%';
-        generatedCanvas.style.height = 'auto';
-        generatedCanvas.style.margin = '20px auto 0';
-        generatedCanvas.style.padding = '10px';
-        generatedCanvas.style.background = '#ffffff';
-        generatedCanvas.style.opacity = '1';
-
-        generator.style.position = 'static';
-        generator.style.left = 'auto';
-        generator.style.top = 'auto';
-        generator.style.width = '100%';
-        generator.style.height = 'auto';
-        generator.style.display = 'block';
-        generator.style.opacity = '1';
-
-        qrImg.style.display = 'none';
-        onReady();
+        showQrCanvas(generatedCanvas, generator, qrImg, onReady);
     }, 100);
 }
 

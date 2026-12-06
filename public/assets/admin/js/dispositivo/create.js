@@ -53,8 +53,12 @@ function normalizeQrCodeSource(qrCode) {
     return null;
 }
 
-function renderQrCode(qrCode, qrImg) {
+function renderQrCode(qrCode, qrImg, onReady) {
     const imageSource = normalizeQrCodeSource(qrCode);
+    const generator = document.getElementById('qr-generator');
+
+    generator.innerHTML = '';
+    generator.style.display = 'none';
 
     if (imageSource) {
         qrImg.src = imageSource;
@@ -65,9 +69,6 @@ function renderQrCode(qrCode, qrImg) {
         showQrError('Não foi possível converter o código retornado pela API em uma imagem.');
         return;
     }
-
-    const generator = document.getElementById('qr-generator');
-    generator.innerHTML = '';
 
     try {
         new QRCode(generator, {
@@ -86,23 +87,47 @@ function renderQrCode(qrCode, qrImg) {
     window.setTimeout(function () {
         const generatedImage = generator.querySelector('img');
         const generatedCanvas = generator.querySelector('canvas');
-        // O qrcode.js cria primeiro uma imagem auxiliar transparente. O canvas
-        // já contém o QR final e deve ter prioridade para evitar o quadro vazio.
-        const dataUrl = generatedCanvas?.toDataURL('image/png') || generatedImage?.src;
 
-        if (!dataUrl) {
+        if (!generatedCanvas) {
             showQrError('O QR Code retornado pela API é inválido. Tente novamente.');
             return;
         }
 
-        qrImg.src = dataUrl;
-    }, 50);
+        // Exibe diretamente o canvas final. Isso elimina qualquer imagem
+        // auxiliar transparente criada internamente pelo qrcode.js.
+        if (generatedImage) {
+            generatedImage.style.display = 'none';
+        }
+
+        generatedCanvas.style.display = 'block';
+        generatedCanvas.style.width = '300px';
+        generatedCanvas.style.maxWidth = '90%';
+        generatedCanvas.style.height = 'auto';
+        generatedCanvas.style.margin = '20px auto 0';
+        generatedCanvas.style.padding = '10px';
+        generatedCanvas.style.background = '#ffffff';
+        generatedCanvas.style.opacity = '1';
+
+        generator.style.position = 'static';
+        generator.style.left = 'auto';
+        generator.style.top = 'auto';
+        generator.style.width = '100%';
+        generator.style.height = 'auto';
+        generator.style.display = 'block';
+        generator.style.opacity = '1';
+
+        qrImg.style.display = 'none';
+        onReady();
+    }, 100);
 }
 
 function showQrError(message) {
     const qrImg = document.getElementById('qrcode-img');
+    const generator = document.getElementById('qr-generator');
     qrImg.removeAttribute('src');
     qrImg.style.display = 'none';
+    generator.innerHTML = '';
+    generator.style.display = 'none';
     document.getElementById('qr-timer').style.display = 'none';
     qrExpired.textContent = message;
     qrExpired.style.display = 'block';
@@ -191,17 +216,24 @@ btnGerar.addEventListener('click', function () {
             $('#id_device').val(id_device);
 
             const qrImg = document.getElementById('qrcode-img');
-            qrImg.onload = function () {
-                qrImg.style.display = 'block';
+            let qrStarted = false;
+            const showQrReady = function () {
+                if (qrStarted) return;
+                qrStarted = true;
                 document.getElementById('qr-timer').style.display = 'block';
                 qrCard.style.display = 'block';
                 startCountdown();
                 startVerificacao();
             };
+
+            qrImg.onload = function () {
+                qrImg.style.display = 'block';
+                showQrReady();
+            };
             qrImg.onerror = function () {
                 showQrError('O QR Code recebido é inválido. Clique para tentar novamente.');
             };
-            renderQrCode(data.qrcode, qrImg);
+            renderQrCode(data.qrcode, qrImg, showQrReady);
         },
         error: function (xhr) {
             const message = xhr.responseJSON?.message || 'Não foi possível gerar o QR Code. Tente novamente.';
@@ -216,6 +248,7 @@ function startCountdown() {
     const qrTimer = document.getElementById("qr-timer");
    
     const qrcodeImg = document.getElementById("qrcode-img");
+    const qrGenerator = document.getElementById("qr-generator");
 
     // Dá tempo suficiente para abrir o WhatsApp e escanear o QR Code.
     countdownSpan.innerText = countdown;
@@ -229,6 +262,7 @@ function startCountdown() {
             clearInterval(interval);
             qrTimer.style.display = "none";
             qrcodeImg.style.display = "none";
+            qrGenerator.style.display = "none";
             qrExpired.style.display = "block";
         
             if (!conectado) {
@@ -258,6 +292,7 @@ function startVerificacao() {
             if (res.instance && res.instance.state === 'open') {
                 conectado = true;
                 $('#qrcode-img').hide();
+                $('#qr-generator').hide();
                 $('#qr-timer').hide();
                 $('#footer-qr-code').show();
 

@@ -255,8 +255,11 @@ class DeviceController extends Controller
             // novo, preto e branco, sem herdar transparência da imagem da API.
             ['qrcode', 'code'],
             ['qrCode', 'code'],
+            ['code'],
             ['data', 'qrcode', 'code'],
+            ['data', 'code'],
             ['response', 'qrcode', 'code'],
+            ['response', 'code'],
             ['qrcode', 'base64'],
             ['qrcode'],
             ['qrCode', 'base64'],
@@ -282,11 +285,85 @@ class DeviceController extends Controller
             }
 
             if (is_string($value) && trim($value) !== '') {
+                $imageBinary = $this->decodeQrImage($value);
+
+                if ($imageBinary !== null) {
+                    if ($this->qrImageHasVisibleContrast($imageBinary)) {
+                        return $value;
+                    }
+
+                    Log::info('Imagem vazia/transparente de QR Code ignorada', [
+                        'response_path' => implode('.', $path),
+                    ]);
+                    continue;
+                }
+
+                // Campos explicitamente chamados base64 devem conter uma imagem.
+                // Se não contêm, continuam para a próxima tentativa da API.
+                if (in_array('base64', $path, true)) {
+                    continue;
+                }
+
+                // Conteúdo bruto do QR (campo code) será renderizado no navegador.
                 return $value;
             }
         }
 
         return false;
+    }
+
+    private function decodeQrImage(string $value): ?string
+    {
+        $value = trim($value);
+
+        if (preg_match('/^data:image\/[a-z0-9.+-]+;base64,(.+)$/is', $value, $matches)) {
+            $value = $matches[1];
+        }
+
+        $binary = base64_decode(preg_replace('/\s+/', '', $value), true);
+
+        if ($binary === false || @getimagesizefromstring($binary) === false) {
+            return null;
+        }
+
+        return $binary;
+    }
+
+    private function qrImageHasVisibleContrast(string $binary): bool
+    {
+        if (!function_exists('imagecreatefromstring')) {
+            // Sem GD, deixa o navegador validar a imagem como alternativa.
+            return true;
+        }
+
+        $image = @imagecreatefromstring($binary);
+        if ($image === false) {
+            return false;
+        }
+
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $stepX = max(1, (int) floor($width / 80));
+        $stepY = max(1, (int) floor($height / 80));
+        $darkest = 255.0;
+        $lightest = 0.0;
+
+        for ($y = 0; $y < $height; $y += $stepY) {
+            for ($x = 0; $x < $width; $x += $stepX) {
+                $color = imagecolorsforindex($image, imagecolorat($image, $x, $y));
+                $opacity = 1 - (($color['alpha'] ?? 0) / 127);
+                $red = 255 - ((255 - $color['red']) * $opacity);
+                $green = 255 - ((255 - $color['green']) * $opacity);
+                $blue = 255 - ((255 - $color['blue']) * $opacity);
+                $luminance = ($red * 0.299) + ($green * 0.587) + ($blue * 0.114);
+                $darkest = min($darkest, $luminance);
+                $lightest = max($lightest, $luminance);
+            }
+        }
+
+        imagedestroy($image);
+
+        return ($lightest - $darkest) >= 2;
     }
 
     public function gerarQr(Request $request)

@@ -31,7 +31,7 @@
 
 
                     <div id="qr-timer" class="text-center text-muted mt-2" style="display: none;">
-                        O código expira em <span id="countdown">60</span> segundos
+                        O código expira em <span id="countdown">20</span> segundos
                     </div>
                     <div id="qr-expired" class="text-center text-danger mt-2" style="display: none;">
                         QR Code expirado. Clique novamente para gerar outro.

@@ -313,7 +313,7 @@ btnGerar.addEventListener('click', function () {
 });
 
 function startCountdown() {
-    let countdown = 60;
+    let countdown = 20;
     const countdownSpan = document.getElementById("countdown");
     const qrTimer = document.getElementById("qr-timer");
    

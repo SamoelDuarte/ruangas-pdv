@@ -71,7 +71,24 @@ class DeviceController extends Controller
         
         // Configurar webhook para o novo dispositivo
         $this->configurarWebhookDevice($device->session);
-        $this->configurarChatwootDevice($device);
+
+        // O Chatwoot já é enviado no payload de criação da instância.
+        // Configurá-lo novamente aqui pode reiniciar/atualizar a sessão e
+        // invalidar o QR que acabou de ser gerado. Depois do webhook, busca o
+        // QR atual da mesma forma que o painel da Evolution faz.
+        try {
+            $qrClient = new Client([
+                'timeout' => (int) env('EVOLUTION_REQUEST_TIMEOUT', 30),
+                'connect_timeout' => (int) env('EVOLUTION_CONNECT_TIMEOUT', 10),
+            ]);
+            $freshQrCode = $this->fetchQrCodeFromInstance($device->session, $qrClient);
+
+            if ($freshQrCode) {
+                $qrcode = $freshQrCode;
+            }
+        } catch (\Exception $e) {
+            Log::warning("Não foi possível atualizar o QR da sessão {$device->session}: " . $e->getMessage());
+        }
 
         return response()->json([
             'session' => $device->session,

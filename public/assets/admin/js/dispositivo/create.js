@@ -86,7 +86,9 @@ function renderQrCode(qrCode, qrImg) {
     window.setTimeout(function () {
         const generatedImage = generator.querySelector('img');
         const generatedCanvas = generator.querySelector('canvas');
-        const dataUrl = generatedImage?.src || generatedCanvas?.toDataURL('image/png');
+        // O qrcode.js cria primeiro uma imagem auxiliar transparente. O canvas
+        // já contém o QR final e deve ter prioridade para evitar o quadro vazio.
+        const dataUrl = generatedCanvas?.toDataURL('image/png') || generatedImage?.src;
 
         if (!dataUrl) {
             showQrError('O QR Code retornado pela API é inválido. Tente novamente.');
@@ -94,7 +96,7 @@ function renderQrCode(qrCode, qrImg) {
         }
 
         qrImg.src = dataUrl;
-    }, 0);
+    }, 50);
 }
 
 function showQrError(message) {

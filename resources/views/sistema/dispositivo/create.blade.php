@@ -25,7 +25,9 @@
 
                     <img id="qrcode-img" src="" alt="QR Code"
                         style="display: none; width: 300px; max-width: 90%; height: auto; margin: 20px auto 0; padding: 10px; background: #fff; opacity: 1;" />
-                    <div id="qr-generator" style="display: none;" aria-hidden="true"></div>
+                    <div id="qr-generator"
+                        style="position: absolute; left: -10000px; top: -10000px; width: 320px; height: 320px; overflow: hidden;"
+                        aria-hidden="true"></div>
 
 
                     <div id="qr-timer" class="text-center text-muted mt-2" style="display: none;">

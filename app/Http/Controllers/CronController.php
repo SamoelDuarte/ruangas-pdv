@@ -186,7 +186,7 @@ class CronController extends Controller
                 continue;
             }
 
-            // Cada device troca mensagens e, logo em seguida, envia ao cliente.
+            // Cada device disponível envia diretamente para um cliente.
             $selectedContacts = $this->resolveUniqueContactsForBatch(
                 $contactList,
                 count($availableDevices)
@@ -199,28 +199,6 @@ class CronController extends Controller
                 }
 
                 $contact = $selectedContacts[$deviceIndex];
-
-                // Usa o próximo device da lista como parceiro, distribuindo as
-                // trocas sem concentrar todas as mensagens em um aparelho.
-                $peerCandidates = collect();
-                $deviceCount = count($availableDevices);
-
-                if ($deviceCount > 1) {
-                    $peerCandidates->push(
-                        $availableDevices[($deviceIndex + 1) % $deviceCount]
-                    );
-                } else {
-                    $peerCandidates = Device::where('status', 'open')
-                        ->where('id', '!=', $device->id)
-                        ->get();
-                }
-
-                $warmupOk = $this->warmupDevice($device, $peerCandidates);
-
-                if (!$warmupOk) {
-                    echo "Falha na troca de mensagens do device {$device->id}; envio ao cliente ignorado.<br>";
-                    continue;
-                }
 
                 $normalizedPhone = $this->normalizePhoneNumber($contact->phone);
 
